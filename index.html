@@ -81,6 +81,7 @@ const mins={work:25,rest:5};
 try{const s=JSON.parse(localStorage.getItem('pomo'));for(const k in mins)if(s&&s[k]>=1&&s[k]<=90)mins[k]=s[k]}catch(e){}
 let mode='work',left=mins.work*60000,end=0,tick=null,audio=null;
 function draw(){
+  try{localStorage.setItem('pomo-run',JSON.stringify({mode,left,end:tick?end:0,at:Date.now()}))}catch(e){}
   const s=Math.ceil(left/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
   $('time').textContent=t;
   const label=mode==='work'?'Time to focus':'Time for a cuppa';
@@ -109,11 +110,12 @@ function beep(){
 }
 function step(){
   left=end-Date.now();
-  if(left<=0){
+  let changed=false;
+  while(left<=0){
     mode=mode==='work'?'rest':'work';
-    beep();
-    left=mins[mode]*60000;end=Date.now()+left;
+    end+=mins[mode]*60000;left=end-Date.now();changed=true;
   }
+  if(changed)beep();
   draw();
 }
 function pause(){left=Math.max(0,end-Date.now());clearInterval(tick);tick=null}
@@ -147,6 +149,15 @@ document.querySelectorAll('[data-k]').forEach(b=>{
   b.oncontextmenu=e=>e.preventDefault();
 });
 ['pointerup','pointercancel','blur'].forEach(t=>addEventListener(t,stopHold));
+try{
+  const s=JSON.parse(localStorage.getItem('pomo-run'));
+  if(s&&mins[s.mode]&&Date.now()-s.at<43200000){
+    mode=s.mode;left=s.left;
+    if(s.end){end=s.end;tick=setInterval(step,200);step()}
+  }
+}catch(e){}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tick)step()});
+addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext();audio.resume()}catch(e){}});
 draw();
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
