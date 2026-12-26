@@ -10,7 +10,7 @@
 :root{color-scheme:light;--bg:#f8e6dc;--card:#fff6ee;--ink:#4a2c35;--line:#e3c5b8;--work:#b8501c;--rest:#4d7354;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#2a1c2b;--card:#382638;--ink:#f7e6d8;--line:#5c4459;--work:#ffb45c;--rest:#a9d3a0;--on:#2a1c2b}}
 :root[data-theme="dark"]{color-scheme:dark;--bg:#2a1c2b;--card:#382638;--ink:#f7e6d8;--line:#5c4459;--work:#ffb45c;--rest:#a9d3a0;--on:#2a1c2b}
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{min-height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,ui-rounded,system-ui,sans-serif;font-weight:500;min-height:100vh;display:grid;place-items:center;--accent:var(--work)}
 body.rest{--accent:var(--rest)}
@@ -40,6 +40,31 @@ button:disabled{opacity:.35;cursor:default}
 .step{display:flex;align-items:center;gap:8px}
 .step button{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;width:44px;height:44px;font-size:1.3rem}
 output{min-width:4.5em;font-variant-numeric:tabular-nums}
+#tasks{border-top:1px solid var(--line);padding-top:14px;text-align:left}
+#tasks form{display:flex;gap:8px}
+#tasks input[type=text]{flex:1;min-width:0;font:inherit;color:var(--ink);background:none;border:2px solid var(--line);border-radius:999px;padding:8px 14px}
+#tasks button{width:44px;height:44px;flex:none}
+#list{list-style:none;margin:8px 0 0;padding:0}
+#list li{display:flex;align-items:center;gap:10px;padding:4px 0}
+#tasks #list .item{flex:1;width:auto;min-width:0;height:auto;min-height:44px;border:0;border-radius:8px;padding:6px 4px;text-align:left;font-weight:500;overflow-wrap:anywhere}
+#tasks #list .item{transition:color .4s ease}
+#tasks #list .item.done{color:gray;opacity:1;cursor:default}
+.item span{background:linear-gradient(currentColor,currentColor) left 55%/0 2px no-repeat;transition:background-size .5s ease;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.item.done span{background-size:100% 2px}
+#list li{overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){#tasks #list .item,.item span{transition:none}}
+.face button#deep{margin-top:10px;justify-self:center;padding:6px 16px;font-size:.95rem;border-color:var(--accent);color:var(--accent);touch-action:manipulation}
+body.deep #deep{background:var(--accent);color:var(--on)}
+body.deep{--bg:#060b1a;--card:#0d1630;--ink:#e6ecfa;--line:#22305a;--work:#7fb2ff;--on:#060b1a;--accent:#7fb2ff}
+body.deep #time,body.deep .controls,body.deep .row{display:none}
+body.deep #mode{font-size:1.75rem;font-weight:800}
+body.deep #tasks{border-top:0}
+main{view-transition-name:card}
+.dial{view-transition-name:dial}
+#tasks{view-transition-name:tasks}
+::view-transition-group(*){animation-duration:.7s;animation-timing-function:cubic-bezier(.65,0,.25,1)}
+::view-transition-old(*),::view-transition-new(*){animation-duration:.7s;animation-timing-function:ease-in-out}
+::view-transition-old(card),::view-transition-new(card){height:100%;object-fit:cover;object-position:top;border-radius:40px;overflow:clip}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -58,6 +83,7 @@ output{min-width:4.5em;font-variant-numeric:tabular-nums}
     <div class="face">
       <div id="time" role="timer">25:00</div>
       <div id="mode" aria-live="polite">Time to focus</div>
+      <button id="deep" type="button" aria-pressed="false">Deep focus</button>
     </div>
   </div>
   <div class="controls">
@@ -69,24 +95,36 @@ output{min-width:4.5em;font-variant-numeric:tabular-nums}
     <output id="work"></output>
     <button data-k="work" data-d="1" aria-label="Longer work time">+</button>
   </div></div>
-  <div class="row"><span>Break</span><div class="step">
+  <div class="row break"><span>Break</span><div class="step">
     <button data-k="rest" data-d="-1" aria-label="Shorter break time">−</button>
     <output id="rest"></output>
     <button data-k="rest" data-d="1" aria-label="Longer break time">+</button>
   </div></div>
+  <section id="tasks">
+    <form id="add">
+      <input type="text" id="task" placeholder="Add a task" aria-label="New task" maxlength="120" autocomplete="off">
+      <button aria-label="Add task">+</button>
+    </form>
+    <ul id="list"></ul>
+  </section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const mins={work:25,rest:5};
 try{const s=JSON.parse(localStorage.getItem('pomo'));for(const k in mins)if(s&&s[k]>=1&&s[k]<=90)mins[k]=s[k]}catch(e){}
+let deep=false;try{deep=localStorage.getItem('pomo-deep')==='1'}catch(e){}
 let mode='work',left=mins.work*60000,end=0,tick=null,audio=null;
 function draw(){
   try{localStorage.setItem('pomo-run',JSON.stringify({mode,left,end:tick?end:0,at:Date.now()}))}catch(e){}
   const s=Math.ceil(left/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
   $('time').textContent=t;
-  const label=mode==='work'?'Time to focus':'Time for a cuppa';
+  const label=deep?'Deep focus':mode==='work'?'Time to focus':'Time for a cuppa';
   if($('mode').textContent!==label)$('mode').textContent=label;
   document.body.classList.toggle('rest',mode==='rest');
+  document.body.classList.toggle('deep',deep);
+  $('deep').setAttribute('aria-pressed',deep);
+  $('deep').textContent=deep?'Exit':'Deep focus';
+  document.querySelector('meta[name=theme-color]').content=deep?'#060b1a':'#2a1c2b';
   const n=mins[mode],ring=$('ring');
   if(ring.childElementCount!==n){
     const r=Math.min(5,198/n);
@@ -112,7 +150,7 @@ function step(){
   left=end-Date.now();
   let changed=false;
   while(left<=0){
-    mode=mode==='work'?'rest':'work';
+    mode=deep?'work':(mode==='work'?'rest':'work');
     end+=mins[mode]*60000;left=end-Date.now();changed=true;
   }
   if(changed)beep();
@@ -125,6 +163,13 @@ $('start').onclick=()=>{
   draw();
 };
 $('reset').onclick=()=>{clearInterval(tick);tick=null;mode='work';left=mins.work*60000;draw()};
+$('deep').onclick=()=>{
+  deep=!deep;
+  if(deep&&tick)pause();
+  try{localStorage.setItem('pomo-deep',deep?'1':'0')}catch(e){}
+  if(document.startViewTransition&&!matchMedia('(prefers-reduced-motion: reduce)').matches)document.startViewTransition(draw);
+  else draw();
+};
 let holdTimer=null;
 function bump(b){
   const k=b.dataset.k,n=mins[k]+ +b.dataset.d;
@@ -158,8 +203,50 @@ try{
 }catch(e){}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tick)step()});
 addEventListener('pointerdown',()=>{try{audio=audio||new AudioContext();audio.resume()}catch(e){}});
+if(deep&&tick)pause();
 draw();
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+<script>
+(()=>{
+let tasks=[];
+try{tasks=(JSON.parse(localStorage.getItem('pomo-tasks'))||[])}catch(e){}
+const save=()=>{try{localStorage.setItem('pomo-tasks',JSON.stringify(tasks))}catch(e){}};
+const list=document.getElementById('list'),input=document.getElementById('task');
+function make(t){
+  const li=document.createElement('li'),item=document.createElement('button'),text=document.createElement('span'),del=document.createElement('button');
+  let gone=false,from=null,dx=0,dragged=false;
+  const remove=(dir=1)=>{
+    if(gone)return;gone=true;
+    const n=tasks.indexOf(t);if(n>-1){tasks.splice(n,1);save()}
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return li.remove();
+    li.animate([
+      {height:li.offsetHeight+'px',opacity:1,transform:`translateX(${dx}px)`},
+      {height:li.offsetHeight+'px',opacity:0,transform:`translateX(${dir*li.offsetWidth}px)`,offset:.55},
+      {height:'0px',paddingTop:0,paddingBottom:0,opacity:0,transform:`translateX(${dir*li.offsetWidth}px)`}
+    ],{duration:550,easing:'ease-in-out',fill:'forwards'}).onfinish=()=>li.remove();
+  };
+  item.type='button';item.className='item';text.textContent=t.text;item.append(text);
+  const cross=()=>{item.classList.add('done');li.classList.add('done');item.setAttribute('aria-disabled','true')};
+  if(t.done)cross();
+  item.onclick=()=>{if(!dragged&&!t.done){t.done=true;cross();save()}};
+  const back=()=>{from=null;dx=0;li.style.transition='transform .25s ease,opacity .25s ease';li.style.transform='';li.style.opacity=''};
+  li.onpointerdown=e=>{dragged=false;if(!gone&&!del.contains(e.target)){from=e.clientX;dx=0;li.style.transition=''}};
+  li.onpointermove=e=>{if(from===null)return;dx=e.clientX-from;if(!dragged){if(Math.abs(dx)<10){dx=0;return}dragged=true;li.setPointerCapture(e.pointerId)}li.style.transform=`translateX(${dx}px)`;li.style.opacity=Math.max(.2,1-Math.abs(dx)/li.offsetWidth)};
+  li.onpointerup=()=>{if(from===null)return;if(Math.abs(dx)>80){from=null;remove(Math.sign(dx))}else back()};
+  li.onpointercancel=back;
+  del.type='button';del.textContent='×';del.setAttribute('aria-label','Delete task');del.onclick=()=>remove();
+  li.append(item,del);return li;
+}
+document.getElementById('add').onsubmit=e=>{
+  e.preventDefault();
+  const value=input.value.trim();
+  if(!value)return;
+  const t={text:value,done:false};
+  tasks.push(t);input.value='';save();list.append(make(t));
+};
+list.append(...tasks.map(make));
+})();
+</script>
 </body>
 </html>
